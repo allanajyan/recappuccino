@@ -320,9 +320,32 @@ enum MeetingSourceMode: String, CaseIterable {
     case directAudio = "Direct audio"
 }
 
+enum TranscriptionLanguage: String, CaseIterable {
+    case taglish, en, tl, es, fr, ja, ko, zh, auto
+
+    var label: String {
+        switch self {
+        case .taglish: return "Taglish"
+        case .en: return "English"
+        case .tl: return "Tagalog"
+        case .es: return "Spanish"
+        case .fr: return "French"
+        case .ja: return "Japanese"
+        case .ko: return "Korean"
+        case .zh: return "Chinese"
+        case .auto: return "Auto detect"
+        }
+    }
+}
+
 @MainActor
 final class MeetingModel: NSObject, ObservableObject, SCContentSharingPickerObserver {
     @Published var status = "Start transcribing and choose your meeting app."
+    @Published var transcriptionLanguage = TranscriptionLanguage(
+        rawValue: UserDefaults.standard.string(forKey: "transcriptionLanguage") ?? ""
+    ) ?? .taglish {
+        didSet { UserDefaults.standard.set(transcriptionLanguage.rawValue, forKey: "transcriptionLanguage") }
+    }
     @Published var sourceMode: MeetingSourceMode = .application
     @Published private(set) var selectedSource = "None selected"
     @Published fileprivate var meetingSignal = AudioSignal()
@@ -693,10 +716,11 @@ final class MeetingModel: NSObject, ObservableObject, SCContentSharingPickerObse
         guard let helper = Bundle.main.url(forResource: "notes", withExtension: "py") else {
             return (false, "The notes helper is missing. Reinstall Mocha Minutes.")
         }
+        let language = transcriptionLanguage.rawValue
         return await Task.detached(priority: .userInitiated) {
             let process = Process()
             process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-            process.arguments = ["python3", helper.path, directory.path, mode]
+            process.arguments = ["python3", helper.path, directory.path, mode, language]
             var environment = ProcessInfo.processInfo.environment
             environment["PATH"] = "/opt/homebrew/bin:/usr/local/bin:" + (environment["PATH"] ?? "/usr/bin:/bin")
             process.environment = environment
@@ -925,6 +949,13 @@ private struct MeetingPanel: View {
                 }
             }
             .pickerStyle(.segmented)
+            .disabled(model.busy || model.recording)
+            Picker("Transcription language", selection: $model.transcriptionLanguage) {
+                ForEach(TranscriptionLanguage.allCases, id: \.self) { language in
+                    Text(language.label).tag(language)
+                }
+            }
+            .pickerStyle(.menu)
             .disabled(model.busy || model.recording)
             if model.recording {
                 Label("Recording: \(model.selectedSource)", systemImage: "app.badge")

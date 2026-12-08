@@ -5,8 +5,8 @@
 <key>CFBundleExecutable</key><string>MeetingNotes</string>
 <key>CFBundleName</key><string>Mocha Minutes by The Geekly Gal</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>15</string>
-<key>CFBundleShortVersionString</key><string>0.1.5</string>
+<key>CFBundleVersion</key><string>16</string>
+<key>CFBundleShortVersionString</key><string>0.1.6</string>
 <key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>LSUIElement</key><true/>
 <key>NSAudioCaptureUsageDescription</key><string>Record system audio when you explicitly start Direct audio capture.</string>

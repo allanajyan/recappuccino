@@ -15,8 +15,9 @@ I don't wanna pay for premium note taker plugins and I was very bored and high i
 ## How to use
 
 1. Click the coffee cup in your menu bar and choose **Open Mocha Minutes**.
-2. Let everyone know you’re recording and get their permission. Choose an audio source, click **Start Transcribing**, and grant the macOS permissions when prompted. If the app picker misses Discord, try **Direct audio**, which captures sound from other apps too.
-3. Turn on **Enable AI** if you want live suggestions or a summary after the meeting.
-4. Click **Stop Transcribing**, then **Open transcript** or **Open recordings folder** to find your files.
+2. Pick a **Transcription language**. Choose Taglish for mixed Tagalog and English, or select a specific language to avoid automatic language guesses. You can also change it before clicking **Re-transcribe recording**.
+3. Let everyone know you’re recording and get their permission. Choose an audio source, click **Start Transcribing**, and grant the macOS permissions when prompted. If the app picker misses Discord, try **Direct audio**, which captures sound from other apps too.
+4. Turn on **Enable AI** if you want live suggestions or a summary after the meeting.
+5. Click **Stop Transcribing**, then **Open transcript** or **Open recordings folder** to find your files.
 
 Created by [The Geekly Gal](https://projects.thegeeklygal.com/). Found a bug? [Report it on GitHub](https://github.com/allanajyan/recappuccino/issues).

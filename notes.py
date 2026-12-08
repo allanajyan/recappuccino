@@ -34,15 +34,21 @@ def whisper_model(*, live):
     raise RuntimeError("The Whisper model is missing. Run the installer again.")
 
 
-def transcribe(folder, track, speaker, model):
+def transcribe(folder, track, speaker, model, language="taglish"):
+    if language not in {"taglish", "en", "tl", "es", "fr", "ja", "ko", "zh", "auto"}:
+        raise ValueError(f"Unsupported transcription language: {language}")
     audio = folder / f"{track}.caf"
     wav = folder / f"{track}.wav"
     output = folder / f"{track}-segments"
     run([executable("ffmpeg"), "-v", "error", "-y", "-i", audio,
          "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", wav])
     try:
-        run([executable("whisper-cli"), "-m", model, "-l", "auto",
-             "-f", wav, "-oj", "-of", output, "--prompt", TAGLISH_PROMPT])
+        whisper_language = "tl" if language == "taglish" else language
+        arguments = [executable("whisper-cli"), "-m", model, "-l", whisper_language,
+                     "-f", wav, "-oj", "-of", output]
+        if language == "taglish":
+            arguments.extend(["--prompt", TAGLISH_PROMPT])
+        run(arguments)
         segments = json.loads(output.with_suffix(".json").read_text())["transcription"]
     finally:
         wav.unlink(missing_ok=True)
@@ -100,7 +106,7 @@ def summarize(lines):
     return "\n\n".join(f"## Part {number}\n\n{draft}" for number, draft in drafts)
 
 
-def make_transcript(folder, *, replace=False):
+def make_transcript(folder, language="taglish", *, replace=False):
     transcript = folder / "transcript.txt"
     if transcript.exists() and not replace:
         lines = transcript.read_text(encoding="utf-8").splitlines()
@@ -110,7 +116,7 @@ def make_transcript(folder, *, replace=False):
         for track, speaker in (("meeting", "Meeting audio"), ("microphone", "My mic")):
             audio = folder / f"{track}.caf"
             if audio.is_file() and audio.stat().st_size:
-                tracks.extend(transcribe(folder, track, speaker, model))
+                tracks.extend(transcribe(folder, track, speaker, model, language))
         lines = []
         for milliseconds, speaker, speech in sorted(tracks):
             minutes, seconds = divmod(milliseconds // 1000, 60)
@@ -124,16 +130,16 @@ def make_transcript(folder, *, replace=False):
     return lines
 
 
-def main(folder):
-    notes = summarize(make_transcript(folder))
+def main(folder, language="taglish"):
+    notes = summarize(make_transcript(folder, language))
     temporary = folder / "notes.tmp"
     temporary.write_text("# Meeting notes\n\n" + notes + "\n", encoding="utf-8")
     temporary.replace(folder / "notes.md")
 
 
-def live_transcript(folder):
+def live_transcript(folder, language="taglish"):
     model = whisper_model(live=True)
-    segments = transcribe(folder, "meeting", "Other participants", model)
+    segments = transcribe(folder, "meeting", "Other participants", model, language)
     speech = " ".join(text for _, _, text in segments)
     print(speech)
 
@@ -183,14 +189,15 @@ if __name__ == "__main__":
     try:
         folder = Path(sys.argv[1])
         mode = sys.argv[2] if len(sys.argv) > 2 else "notes"
+        language = sys.argv[3] if len(sys.argv) > 3 else "taglish"
         if mode == "live-transcript":
-            live_transcript(folder)
+            live_transcript(folder, language)
         elif mode == "live-suggestion":
             live_suggestion(folder)
         elif mode in {"transcript", "retranscribe"}:
-            make_transcript(folder, replace=(mode == "retranscribe"))
+            make_transcript(folder, language, replace=(mode == "retranscribe"))
         else:
-            main(folder)
+            main(folder, language)
     except subprocess.CalledProcessError as error:
         detail = error.stderr.decode(errors="replace").splitlines()[-3:]
         sys.exit("Audio processing failed. " + " ".join(detail))
