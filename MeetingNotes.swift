@@ -24,7 +24,9 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
     private var outputTap: SystemOutputTap?
     private var microphoneEngine: AVAudioEngine?
     private var files: [SCStreamOutputType: AVAudioFile] = [:]
-    private var failure: Error?
+    private var failures: [SCStreamOutputType: Error] = [:]
+    private var writtenFrames: [SCStreamOutputType: UInt64] = [:]
+    var onCaptureProblem: ((String) -> Void)?
     private var helperFile: AVAudioFile?
     private var helperFrames = 0
     private var helperFolder: URL?
@@ -36,52 +38,69 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
     init(folder: URL) { self.folder = folder }
 
     func start(filter: SCContentFilter?) async throws {
-        guard await AVCaptureDevice.requestAccess(for: .audio) else {
-            throw CaptureError.microphone
+        if await AVCaptureDevice.requestAccess(for: .audio) {
+            do { try startMicrophone() }
+            catch { onCaptureProblem?("Microphone: \(error.localizedDescription)") }
+        } else {
+            onCaptureProblem?("Microphone access was denied. Meeting audio can still be recorded.")
         }
-        guard let filter else {
-            try startDirectAudio()
-            return
-        }
-        let config = SCStreamConfiguration()
-        config.capturesAudio = true
-        config.captureMicrophone = true
-        config.excludesCurrentProcessAudio = true
-        config.sampleRate = 48_000
-        config.channelCount = 2
 
-        let stream = SCStream(filter: filter, configuration: config, delegate: self)
-        try stream.addStreamOutput(self, type: .audio, sampleHandlerQueue: queue)
-        try stream.addStreamOutput(self, type: .microphone, sampleHandlerQueue: queue)
-        self.stream = stream
-        try await stream.startCapture()
+        do {
+            if let filter {
+                let config = SCStreamConfiguration()
+                config.capturesAudio = true
+                config.excludesCurrentProcessAudio = true
+                config.sampleRate = 48_000
+                config.channelCount = 2
+                let stream = SCStream(filter: filter, configuration: config, delegate: self)
+                try stream.addStreamOutput(self, type: .audio, sampleHandlerQueue: queue)
+                try await stream.startCapture()
+                self.stream = stream
+            } else {
+                let tap = SystemOutputTap()
+                do {
+                    try tap.start(queue: queue) { [weak self] buffer in
+                        self?.writeAudio(buffer, type: .audio)
+                    }
+                    outputTap = tap
+                } catch {
+                    tap.stop()
+                    throw error
+                }
+            }
+        } catch {
+            stopMicrophone()
+            queue.sync { files.removeAll(); discardHelperChunk() }
+            throw error
+        }
     }
 
-    private func startDirectAudio() throws {
-        let tap = SystemOutputTap()
+    private func startMicrophone() throws {
         let engine = AVAudioEngine()
         let input = engine.inputNode
-        let micFormat = input.outputFormat(forBus: 0)
-        guard micFormat.channelCount > 0, micFormat.sampleRate > 0 else {
+        let format = input.outputFormat(forBus: 0)
+        guard format.channelCount > 0, format.sampleRate > 0 else {
             throw CaptureError.microphone
         }
-        input.installTap(onBus: 0, bufferSize: 2048, format: micFormat) { [weak self] buffer, _ in
+        input.installTap(onBus: 0, bufferSize: 2048, format: format) { [weak self] buffer, _ in
             guard let self else { return }
             self.queue.sync { self.writeAudio(buffer, type: .microphone) }
         }
         do {
-            try tap.start(queue: queue) { [weak self] buffer in
-                self?.writeAudio(buffer, type: .audio)
-            }
             try engine.start()
-            outputTap = tap
             microphoneEngine = engine
         } catch {
             input.removeTap(onBus: 0)
             engine.stop()
-            tap.stop()
             throw error
         }
+    }
+
+    private func stopMicrophone() {
+        guard let engine = microphoneEngine else { return }
+        engine.inputNode.removeTap(onBus: 0)
+        engine.stop()
+        microphoneEngine = nil
     }
 
     private func discardHelperChunk() {
@@ -117,11 +136,7 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     func finish(alreadyStopped: Bool) async throws {
-        if let engine = microphoneEngine {
-            engine.inputNode.removeTap(onBus: 0)
-            engine.stop()
-            microphoneEngine = nil
-        }
+        stopMicrophone()
         outputTap?.stop()
         outputTap = nil
         let stream = self.stream
@@ -133,10 +148,12 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
         }
         try queue.sync {
             defer { files.removeAll(); discardHelperChunk() }
-            if let failure { throw failure }
-            if let stopError { throw stopError }
-            guard (files[.audio]?.length ?? 0) > 0 || (files[.microphone]?.length ?? 0) > 0 else {
+            guard writtenFrames.values.contains(where: { $0 > 0 }) else {
+                if let failure = failures[.audio] ?? failures[.microphone] ?? stopError { throw failure }
                 throw CaptureError.emptyTrack
+            }
+            if let stopError {
+                onCaptureProblem?("Capture stopped early: \(stopError.localizedDescription)")
             }
         }
     }
@@ -183,7 +200,7 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer,
                 of type: SCStreamOutputType) {
-        guard type == .audio || type == .microphone, failure == nil,
+        guard type == .audio, failures[type] == nil,
               sample.isValid, sample.numSamples > 0 else { return }
         do {
             guard let description = sample.formatDescription,
@@ -201,12 +218,14 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
 
             writeAudio(buffer, type: type)
         } catch {
-            failure = error
+            reportFailure(error, type: type)
         }
     }
 
     private func writeAudio(_ buffer: AVAudioPCMBuffer, type: SCStreamOutputType) {
-        guard failure == nil, buffer.frameLength > 0 else { return }
+        guard buffer.frameLength > 0 else { return }
+        reportAudioLevel(buffer, type: type)
+        guard failures[type] == nil else { return }
         let format = buffer.format
         do {
             if files[type] == nil {
@@ -217,12 +236,18 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
                                               interleaved: format.isInterleaved)
             }
             try files[type]?.write(from: buffer)
-            reportAudioLevel(buffer, type: type)
+            writtenFrames[type, default: 0] += UInt64(buffer.frameLength)
             if type == .audio { appendHelperAudio(buffer) }
         } catch {
-            failure = error
+            reportFailure(error, type: type)
         }
     }
+    private func reportFailure(_ error: Error, type: SCStreamOutputType) {
+        failures[type] = error
+        let label = type == .audio ? "Meeting audio" : "Microphone"
+        onCaptureProblem?("\(label): \(error.localizedDescription)")
+    }
+
 }
 
 private final class SystemOutputTap {
@@ -347,6 +372,7 @@ final class MeetingModel: NSObject, ObservableObject, SCContentSharingPickerObse
         didSet { UserDefaults.standard.set(transcriptionLanguage.rawValue, forKey: "transcriptionLanguage") }
     }
     @Published var sourceMode: MeetingSourceMode = .application
+    @Published private(set) var captureProblem = ""
     @Published private(set) var selectedSource = "None selected"
     @Published fileprivate var meetingSignal = AudioSignal()
     @Published fileprivate var microphoneSignal = AudioSignal()
@@ -445,12 +471,20 @@ final class MeetingModel: NSObject, ObservableObject, SCContentSharingPickerObse
                                                    appropriateFor: nil, create: true)
             let folder = try createMeetingFolder(under: root, on: Date())
             self.folder = folder
+            captureProblem = ""
             selectedSource = filter.map(sourceName(for:)) ?? "Direct system audio"
             meetingSignal = AudioSignal()
             microphoneSignal = AudioSignal()
             let session = UUID()
             liveSession = session
             let recorder = Recorder(folder: folder)
+            recorder.onCaptureProblem = { [weak self] message in
+                Task { @MainActor in
+                    guard let self, self.liveSession == session else { return }
+                    if !self.captureProblem.isEmpty { self.captureProblem += "\n" }
+                    self.captureProblem += message
+                }
+            }
             recorder.onAudioLevel = { [weak self] isMicrophone, level in
                 Task { @MainActor in
                     guard let self, self.recording, self.liveSession == session else { return }
@@ -970,6 +1004,12 @@ private struct MeetingPanel: View {
                       active: "Sound detected from meeting app")
                 meter("Microphone", signal: model.microphoneSignal, now: timeline.date,
                       active: "Mic sound detected")
+            }
+            if !model.captureProblem.isEmpty {
+                Text(model.captureProblem)
+                    .font(.caption)
+                    .foregroundStyle(rose)
+                    .textSelection(.enabled)
             }
             if model.recording, let folder = model.folder {
                 Button("Open \(folder.lastPathComponent)") { NSWorkspace.shared.open(folder) }
