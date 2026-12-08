@@ -335,11 +335,13 @@ final class MeetingModel: NSObject, ObservableObject, SCContentSharingPickerObse
             helperGeneration += 1
             suggestion = ""
             lastAutomaticSuggestion = ""
+            unreadAssistantExcerpts = 0
             helperStatus = helperEnabled ? "Waiting for meeting speech…" : "AI Helper is off."
         }
     }
     @Published var suggestion = ""
     @Published private(set) var assistantWorking = false
+    private var unreadAssistantExcerpts = 0
     private var lastAutomaticSuggestion = ""
     private var helperGeneration = 0
     @Published var helperStatus = "AI Helper is off."
@@ -451,6 +453,7 @@ final class MeetingModel: NSObject, ObservableObject, SCContentSharingPickerObse
             liveNotes = []
             suggestion = ""
             lastAutomaticSuggestion = ""
+            unreadAssistantExcerpts = 0
             helperStatus = helperEnabled ? "Waiting for meeting speech…" : "AI Helper is off."
             liveStatus = "Waiting for meeting audio…"
             try await recorder.start(filter: filter)
@@ -469,6 +472,7 @@ final class MeetingModel: NSObject, ObservableObject, SCContentSharingPickerObse
         if let pendingChunk { try? FileManager.default.removeItem(at: pendingChunk) }
         pendingChunk = nil
         helperGeneration += 1
+        unreadAssistantExcerpts = 0
         busy = true
         recording = false
         defer { busy = false }
@@ -571,9 +575,15 @@ final class MeetingModel: NSObject, ObservableObject, SCContentSharingPickerObse
         liveNotes.append(transcript.output)
         if liveNotes.count > 40 { liveNotes.removeFirst() }
         if !liveStatus.hasPrefix("Live transcript couldn’t") { liveStatus = "Listening for speech…" }
-        if helperEnabled && !assistantWorking {
-            Task { await requestSuggestion(question: "", session: session) }
+        if helperEnabled {
+            unreadAssistantExcerpts += 1
+            scheduleAssistantCheck()
         }
+    }
+
+    private func scheduleAssistantCheck() {
+        guard recording, helperEnabled, !assistantWorking, unreadAssistantExcerpts > 0 else { return }
+        Task { await requestSuggestion(question: "", session: liveSession) }
     }
 
     func askAssistant(_ question: String) async {
@@ -585,11 +595,17 @@ final class MeetingModel: NSObject, ObservableObject, SCContentSharingPickerObse
     private func requestSuggestion(question: String, session: UUID) async {
         let automatic = question.isEmpty
         guard helperEnabled, !assistantWorking, session == liveSession,
-              !automatic || recording else { return }
+              !automatic || (recording && unreadAssistantExcerpts > 0) else { return }
         assistantWorking = true
-        defer { assistantWorking = false }
+        defer {
+            assistantWorking = false
+            scheduleAssistantCheck()
+        }
         let generation = helperGeneration
-        let context = liveNotes.suffix(6).joined(separator: "\n")
+        let newCount = automatic ? min(unreadAssistantExcerpts, liveNotes.count) : 0
+        if automatic { unreadAssistantExcerpts = 0 }
+        let context = liveNotes.dropLast(newCount).suffix(6).joined(separator: "\n")
+        let latest = liveNotes.suffix(newCount).joined(separator: "\n")
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("mocha-assistant-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -597,7 +613,7 @@ final class MeetingModel: NSObject, ObservableObject, SCContentSharingPickerObse
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
             let request = ["context": String(context.suffix(4500)), "question": String(question.prefix(2000)),
-                           "previous": lastAutomaticSuggestion]
+                           "latest": String(latest.suffix(4500)), "previous": lastAutomaticSuggestion]
             let data = try JSONEncoder().encode(request)
             try data.write(to: directory.appendingPathComponent("assistant-request.json"), options: .atomic)
         } catch {
@@ -754,6 +770,13 @@ private struct HelperWindow: View {
         VStack(alignment: .leading, spacing: 12) {
             Toggle("Enable AI", isOn: $model.helperEnabled)
             Text(model.helperStatus).foregroundStyle(.secondary)
+            if model.helperEnabled, let latest = model.liveNotes.last {
+                DisclosureGroup("What the helper heard") {
+                    Text(latest)
+                        .lineLimit(4)
+                        .textSelection(.enabled)
+                }
+            }
             HStack {
                 TextField("Ask for an answer or next step", text: $question)
                     .onSubmit(ask)

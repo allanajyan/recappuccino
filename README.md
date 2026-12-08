@@ -1,4 +1,4 @@
-# Mocha Minutes by The Geekly Gal v0.1.4 for Mac
+# Mocha Minutes by The Geekly Gal v0.1.5 for Mac
 
 Created by [The Geekly Gal](https://projects.thegeeklygal.com/).
 
@@ -30,6 +30,6 @@ If the app picker or display-based System audio mode misses Discord, choose **Di
 
 ## AI Helper
 
-Turn on **Enable AI** and move its separate window where you want it. It shows whether it’s listening, checking for a question, or unable to process audio. It displays written suggestions privately. Automatic suggestions use recent transcript excerpts together to recognize questions or requests that span chunks. Use the **Ask** box to request help directly. It works before a meeting too, so you can test the local AI connection without recording. The preview transcribes short audio chunks, so the first text takes several seconds and can take longer on slower Macs. If processing falls behind, the preview prioritizes recent audio. The full recording is still available for automatic transcription when you stop. Whisper and Ollama process locally.
+Turn on **Enable AI** and move its separate window where you want it. It shows whether it’s listening, checking for a question, or unable to process audio. It displays written suggestions privately. If conversation continues while a reply is being drafted, the helper checks newly transcribed speech once the reply finishes. Expand **What the helper heard** to inspect the latest excerpt. Automatic suggestions use recent transcript excerpts together to recognize questions or requests that span chunks. Use the **Ask** box to request help directly. It works before a meeting too, so you can test the local AI connection without recording. The preview transcribes short audio chunks, so the first text takes several seconds and can take longer on slower Macs. If processing falls behind, the preview prioritizes recent audio. The full recording is still available for automatic transcription when you stop. Whisper and Ollama process locally.
 
 This ZIP contains a local build installer. The installer and audio capture require verification on a Mac.
