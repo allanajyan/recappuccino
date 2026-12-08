@@ -19,12 +19,15 @@ fi
 echo "Checking transcription and local AI tools…"
 brew install python ffmpeg whisper-cpp ollama
 mkdir -p "$HOME/.meeting-notes" "$HOME/Applications"
-model="$HOME/.meeting-notes/ggml-base.bin"
-if [[ ! -s "$model" ]]; then
-    curl --fail --location --retry 2 --output "$model.download" \
-        https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin
-    mv "$model.download" "$model"
-fi
+for model_name in base small; do
+    model="$HOME/.meeting-notes/ggml-$model_name.bin"
+    if [[ ! -s "$model" ]]; then
+        echo "Downloading multilingual Whisper $model_name…"
+        curl --fail --location --retry 2 --output "$model.download" \
+            "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-$model_name.bin"
+        mv "$model.download" "$model"
+    fi
+done
 
 if ! curl -fsS --max-time 2 http://127.0.0.1:11434/api/tags >/dev/null 2>&1; then
     brew services start ollama
