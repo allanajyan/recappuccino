@@ -1,4 +1,4 @@
-# Mocha Minutes by The Geekly Gal v0.1.3 for Mac
+# Mocha Minutes by The Geekly Gal v0.1.4 for Mac
 
 Created by [The Geekly Gal](https://projects.thegeeklygal.com/).
 
@@ -13,14 +13,16 @@ If macOS prevents the command from opening or it opens in an editor, open Termin
 1. Open Zoom, Teams, or your meeting browser. Click the coffee cup → **Open Mocha Minutes**. Drag or resize the window as needed.
 2. Tell participants and get permission before recording. Choose **App or browser**, click **Start Transcribing**, then select Zoom, Teams, Chrome, Safari, or whichever app plays your call. The picker authorizes that entire app, which can include audio from its other windows or tabs. If the meeting meter stays quiet while the call is audible, stop and try **System audio**. Select a display in the picker to capture system audio, including other apps and notifications. Grant microphone access if prompted. Choose your mic in System Settings → Sound → Input.
 3. **Live notes** opens as recording starts and shows incoming transcript excerpts as they are transcribed. The preview listens to the selected meeting source. The complete transcript uses both recorded tracks when available and can process one track if the other is missing. Separate live meters show incoming meeting audio and microphone activity. Sound from the meeting source can include voices, music, or notifications. The selected app name is available on macOS 15.2 or later when the picker supplies it.
-4. Click **Stop Transcribing** to save the full transcript automatically. With **Enable AI** on, stopping also generates a meeting summary. Click **Open transcript** or **Open notes** to read the results. **Re-transcribe recording** regenerates the saved transcript using the selected language without requesting an AI summary. It uses the current meeting, or asks you to choose a saved meeting folder when no current recording is available.
+4. Click **Stop Transcribing** to save the full transcript automatically. With **Enable AI** on, stopping also generates a meeting summary. Click **Open transcript** or **Open notes** to read the results. **Re-transcribe recording** regenerates the saved transcript without requesting an AI summary. It uses the current meeting, or asks you to choose a saved meeting folder when no current recording is available.
 5. Click **Open recordings folder** in the main window or coffee cup menu to find saved meetings. In the main window, **How to use** shows the quick instructions.
 
 Once capture starts, recordings are organized under `~/Library/Application Support/Meeting Notes` in folders such as **Meeting 2026-12-08**, with a numbered suffix for additional meetings on the same day. The folder is visible during capture. Incoming preview excerpts are saved in live-transcript.txt as they arrive. The full two-track transcript is written to transcript.txt after stopping, and notes.md is written when AI summarization is enabled. A browser source can include audio from other tabs in that browser.
 
 ## Transcription languages
 
-Choose **Taglish**, **Tagalog**, **English**, or **Auto** before recording or re-transcribing. Taglish uses multilingual language detection with a mixed-language prompt. Tagalog and English set the speech language explicitly. Transcripts preserve speech in its original language without translation. The live preview uses Whisper Base, while saved recordings use Whisper Small when installed. If an earlier installer only downloaded Base, rerun the current installer to add Small.
+Recappuccino automatically detects the spoken language with a multilingual Whisper model and supplies Taglish context for mixed English and Tagalog. Recording starts directly from your audio source. The live preview uses Whisper Base, while saved recordings use Whisper Small when installed. Use **Re-transcribe recording** to regenerate a saved transcript.
+
+Report bugs using **Report an issue** in the app or on [GitHub Issues](https://github.com/allanajyan/recappuccino/issues).
 
 ## Discord and other system audio
 
